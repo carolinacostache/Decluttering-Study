@@ -21,8 +21,12 @@ struct AddTaskView: View {
     @State private var priority: TaskPriority = .medium
     @State private var status: TaskStatus = .backlog
     @State private var selectedCourse: Course?
-    init(initialCourse: Course? = nil) {
+    init(
+        initialCourse: Course? = nil,
+        initialDueDate: Date? = nil
+    ) {
         _selectedCourse = State(initialValue: initialCourse)
+        _dueDate = State(initialValue: initialDueDate ?? .now)
     }
     @State private var hasDueDate = true
     @State private var dueDate = Date()
