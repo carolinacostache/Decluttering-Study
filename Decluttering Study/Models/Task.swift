@@ -33,6 +33,7 @@ final class Task {
     var statusRawValue: String
     var priorityRawValue: String
     var course: Course?
+    var labelsRawValue: String?
 
     // MARK: - Scheduling
 
@@ -54,6 +55,25 @@ final class Task {
     var subtasks: [Subtask] = []
 
     // MARK: - Computed Properties
+    
+    var labels: [String] {
+        get {
+            guard let labelsRawValue,
+                  let data = labelsRawValue.data(using: .utf8),
+                  let decodedLabels = try? JSONDecoder().decode([String].self, from: data)
+            else {
+                return []
+            }
+
+            return decodedLabels
+        }
+        set {
+            if let data = try? JSONEncoder().encode(newValue),
+               let encodedLabels = String(data: data, encoding: .utf8) {
+                labelsRawValue = encodedLabels
+            }
+        }
+    }
 
     var status: TaskStatus {
         get {
@@ -92,6 +112,7 @@ final class Task {
         self.statusRawValue = status.rawValue
         self.priorityRawValue = priority.rawValue
         self.course = course
+        self.labelsRawValue = nil
 
         self.dueDate = dueDate
         self.createdAt = Date()

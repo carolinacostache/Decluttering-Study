@@ -18,10 +18,12 @@ struct TaskDetailView: View {
     @Environment(\.modelContext) private var modelContext
 
     @Query(sort: \Course.name) private var courses: [Course]
+    @Query private var allTasks: [Task]
 
     @State private var showingFocusTimer = false
     @State private var hasDueDate = false
     @State private var showingDeleteConfirmation = false
+    @State private var newLabelName = ""
 
     var body: some View {
 
@@ -94,6 +96,76 @@ struct TaskDetailView: View {
                             ),
                             displayedComponents: .date
                         )
+                    }
+                }
+                
+                // MARK: - Labels
+
+                Section(header: Text("Labels")) {
+
+                    // Labels currently assigned to this task
+                    if !task.labels.isEmpty {
+                        LazyVGrid(
+                            columns: [GridItem(.adaptive(minimum: 100))],
+                            alignment: .leading
+                        ) {
+                            ForEach(task.labels, id: \.self) { label in
+                                Button {
+                                    removeLabel(label)
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        Text(label)
+                                        Image(systemName: "xmark.circle.fill")
+                                    }
+                                    .font(.caption)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 7)
+                                    .background(Color.purple.opacity(0.15))
+                                    .foregroundStyle(.purple)
+                                    .clipShape(Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+
+                    // Create a new label
+                    HStack {
+                        TextField("New label...", text: $newLabelName)
+
+                        Button("Add") {
+                            addLabel(newLabelName)
+                        }
+                        .disabled(
+                            newLabelName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        )
+                    }
+
+                    // Reusable labels from other tasks
+                    if !availableLabels.isEmpty {
+                        Text("Previously used")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        LazyVGrid(
+                            columns: [GridItem(.adaptive(minimum: 100))],
+                            alignment: .leading
+                        ) {
+                            ForEach(availableLabels, id: \.self) { label in
+                                Button {
+                                    addLabel(label)
+                                } label: {
+                                    Text("+ \(label)")
+                                        .font(.caption)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 7)
+                                        .background(Color.gray.opacity(0.12))
+                                        .foregroundStyle(.primary)
+                                        .clipShape(Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
                     }
                 }
 
@@ -177,6 +249,52 @@ struct TaskDetailView: View {
                     .presentationDetents([.medium, .large])
             }
         }
+    }
+    
+    
+    private var availableLabels: [String] {
+        var labels: [String] = []
+
+        for otherTask in allTasks where otherTask.id != task.id {
+            for label in otherTask.labels {
+                let alreadyExists = labels.contains {
+                    $0.localizedCaseInsensitiveCompare(label) == .orderedSame
+                }
+
+                if !alreadyExists {
+                    labels.append(label)
+                }
+            }
+        }
+
+        return labels.sorted()
+    }
+    
+    private func addLabel(_ name: String) {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard !trimmedName.isEmpty else { return }
+
+        guard !task.labels.contains(where: {
+            $0.localizedCaseInsensitiveCompare(trimmedName) == .orderedSame
+        }) else {
+            newLabelName = ""
+            return
+        }
+
+        let existingLabel = availableLabels.first {
+            $0.localizedCaseInsensitiveCompare(trimmedName) == .orderedSame
+        }
+
+        var updatedLabels = task.labels
+        updatedLabels.append(existingLabel ?? trimmedName)
+
+        task.labels = updatedLabels
+        newLabelName = ""
+    }
+
+    private func removeLabel(_ label: String) {
+        task.labels = task.labels.filter { $0 != label }
     }
 
     // MARK: - Delete Task

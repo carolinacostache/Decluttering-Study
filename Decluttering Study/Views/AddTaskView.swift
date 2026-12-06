@@ -14,6 +14,7 @@ struct AddTaskView: View {
     
     // Fetch available courses to populate the Picker
     @Query(sort: \Course.name) private var courses: [Course]
+    @Query private var allTasks: [Task]
     
     // Task State
     @State private var title: String = ""
@@ -21,6 +22,8 @@ struct AddTaskView: View {
     @State private var priority: TaskPriority = .medium
     @State private var status: TaskStatus = .backlog
     @State private var selectedCourse: Course?
+    @State private var selectedLabels: [String] = []
+    @State private var newLabelName = ""
     init(
         initialCourse: Course? = nil,
         initialDueDate: Date? = nil
@@ -46,6 +49,93 @@ struct AddTaskView: View {
                         Text("None").tag(Course?(nil))
                         ForEach(courses) { course in
                             Text(course.name).tag(Course?(course))
+                        }
+                    }
+                    
+                    Section(header: Text("Labels")) {
+
+                        // Currently selected labels
+                        if !selectedLabels.isEmpty {
+                            LazyVGrid(
+                                columns: [GridItem(.adaptive(minimum: 100))],
+                                alignment: .leading
+                            ) {
+                                ForEach(selectedLabels, id: \.self) { label in
+                                    Button {
+                                        removeLabel(label)
+                                    } label: {
+                                        HStack(spacing: 5) {
+                                            Text(label)
+                                            Image(systemName: "xmark.circle.fill")
+                                        }
+                                        .font(.caption)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 7)
+                                        .background(Color.purple.opacity(0.15))
+                                        .foregroundStyle(.purple)
+                                        .clipShape(Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+
+                        // Create a new label
+                        HStack {
+                            TextField("New label...", text: $newLabelName)
+
+                            Button("Add") {
+                                addLabel(newLabelName)
+                            }
+                            .disabled(newLabelName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+
+                        // Existing labels available for reuse
+                        let availableLabels = allTasks
+                            .flatMap { $0.labels }
+                            .reduce(into: [String]()) { result, label in
+                                if !result.contains(where: {
+                                    $0.localizedCaseInsensitiveCompare(label) == .orderedSame
+                                }) {
+                                    result.append(label)
+                                }
+                            }
+                            .sorted()
+
+                        if !availableLabels.filter({ label in
+                            !selectedLabels.contains(where: {
+                                $0.localizedCaseInsensitiveCompare(label) == .orderedSame
+                            })
+                        }).isEmpty {
+
+                            Text("Previously used")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+
+                            LazyVGrid(
+                                columns: [GridItem(.adaptive(minimum: 100))],
+                                alignment: .leading
+                            ) {
+                                ForEach(availableLabels.filter { label in
+                                    !selectedLabels.contains(where: {
+                                        $0.localizedCaseInsensitiveCompare(label) == .orderedSame
+                                    })
+                                }, id: \.self) { label in
+
+                                    Button {
+                                        addLabel(label)
+                                    } label: {
+                                        Text("+ \(label)")
+                                            .font(.caption)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 7)
+                                            .background(Color.gray.opacity(0.12))
+                                            .foregroundStyle(.primary)
+                                            .clipShape(Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
                         }
                     }
                     
@@ -92,6 +182,34 @@ struct AddTaskView: View {
         }
     }
     
+    private func addLabel(_ name: String) {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard !trimmedName.isEmpty else { return }
+
+        // Prevent duplicate labels
+        guard !selectedLabels.contains(where: {
+            $0.localizedCaseInsensitiveCompare(trimmedName) == .orderedSame
+        }) else {
+            newLabelName = ""
+            return
+        }
+
+        // Reuse the existing spelling if this label already exists
+        let existingLabel = allTasks
+            .flatMap { $0.labels }
+            .first {
+                $0.localizedCaseInsensitiveCompare(trimmedName) == .orderedSame
+            }
+
+        selectedLabels.append(existingLabel ?? trimmedName)
+        newLabelName = ""
+    }
+
+    private func removeLabel(_ label: String) {
+        selectedLabels.removeAll { $0 == label }
+    }
+    
     private func saveTask() {
         let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedDescription = taskDescription.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -106,6 +224,7 @@ struct AddTaskView: View {
         )
         
         newTask.expectedPomodoros = expectedPomodoros
+        newTask.labels = selectedLabels
         
         context.insert(newTask)
         
