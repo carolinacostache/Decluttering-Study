@@ -46,7 +46,8 @@ struct BoardsView: View {
     @State private var selectedStatus: TaskStatus?
     @State private var selectedPriority: TaskPriority?
     @State private var selectedDateFilter: TaskDateFilter = .all
-
+    @State private var selectedLabels: Set<String> = []
+    
     private let calendar = Calendar.current
 
     var body: some View {
@@ -146,7 +147,9 @@ struct BoardsView: View {
                 selectedStatus: $selectedStatus,
                 selectedPriority: $selectedPriority,
                 selectedDateFilter: $selectedDateFilter,
+                selectedLabels: $selectedLabels,
                 courses: courses,
+                availableLabels: availableLabels,
                 onClear: clearFilters
             )
             .presentationDetents([.medium, .large])
@@ -180,14 +183,25 @@ struct BoardsView: View {
         }
 
         // Search filter
+        // Search filter
         let query = searchText.trimmingCharacters(
             in: .whitespacesAndNewlines
         )
 
         if !query.isEmpty {
-            result = result.filter {
-                $0.title.localizedCaseInsensitiveContains(query) ||
-                $0.taskDescription.localizedCaseInsensitiveContains(query)
+            result = result.filter { task in
+                task.title.localizedCaseInsensitiveContains(query) ||
+                task.taskDescription.localizedCaseInsensitiveContains(query) ||
+                task.labels.contains {
+                    $0.localizedCaseInsensitiveContains(query)
+                }
+            }
+        }
+
+        // Label filter
+        if !selectedLabels.isEmpty {
+            result = result.filter { task in
+                !selectedLabels.isDisjoint(with: task.labels)
             }
         }
 
@@ -234,6 +248,24 @@ struct BoardsView: View {
 
         return result
     }
+    
+    private var availableLabels: [String] {
+        var labels: [String] = []
+
+        for task in tasks {
+            for label in task.labels {
+                let alreadyExists = labels.contains {
+                    $0.localizedCaseInsensitiveCompare(label) == .orderedSame
+                }
+
+                if !alreadyExists {
+                    labels.append(label)
+                }
+            }
+        }
+
+        return labels.sorted()
+    }
 
     // MARK: - Active Filters
 
@@ -242,6 +274,7 @@ struct BoardsView: View {
         selectedStatus != nil ||
         selectedPriority != nil ||
         selectedDateFilter != .all ||
+        !selectedLabels.isEmpty ||
         !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
@@ -258,6 +291,7 @@ struct BoardsView: View {
         selectedStatus = nil
         selectedPriority = nil
         selectedDateFilter = .all
+        selectedLabels.removeAll()
         searchText = ""
     }
 
@@ -313,8 +347,10 @@ struct TaskFilterView: View {
     @Binding var selectedStatus: TaskStatus?
     @Binding var selectedPriority: TaskPriority?
     @Binding var selectedDateFilter: TaskDateFilter
+    @Binding var selectedLabels: Set<String>
 
     let courses: [Course]
+    let availableLabels: [String]
     let onClear: () -> Void
 
     var body: some View {
@@ -366,6 +402,34 @@ struct TaskFilterView: View {
                         ForEach(TaskDateFilter.allCases) { filter in
                             Text(filter.rawValue)
                                 .tag(filter)
+                        }
+                    }
+                }
+                
+                // Labels
+                Section("Labels") {
+
+                    if availableLabels.isEmpty {
+                        Text("No labels created yet.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(availableLabels, id: \.self) { label in
+
+                            Toggle(
+                                label,
+                                isOn: Binding(
+                                    get: {
+                                        selectedLabels.contains(label)
+                                    },
+                                    set: { isSelected in
+                                        if isSelected {
+                                            selectedLabels.insert(label)
+                                        } else {
+                                            selectedLabels.remove(label)
+                                        }
+                                    }
+                                )
+                            )
                         }
                     }
                 }
