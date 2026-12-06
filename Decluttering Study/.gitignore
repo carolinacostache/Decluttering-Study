@@ -1,0 +1,30 @@
+
+# macOS
+.DS_Store
+
+# Xcode
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.xccheckout
+*.moved-aside
+*.hmap
+
+# Swift Package Manager
+.build/
+Packages/
+
+# Swift Playgrounds
+timeline.xctimeline
+playground.xcworkspace
+
+# App-specific
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Secrets and local configuration
+Secrets.swift
+*.env
+
