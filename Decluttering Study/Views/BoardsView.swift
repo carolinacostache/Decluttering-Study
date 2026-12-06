@@ -1,5 +1,4 @@
 //
-//  ContentView.swift
 //  Decluttering Study
 //
 //  Created by Carolina Costache on 29/07/2026.
@@ -9,7 +8,7 @@ import SwiftUI
 import SwiftData
 import UniformTypeIdentifiers
 
-// 1. Define our sorting options
+
 enum TaskSortOption: String, CaseIterable {
     case custom = "Custom (Drag & Drop)"
     case alphabetical = "Alphabetical"
@@ -17,35 +16,86 @@ enum TaskSortOption: String, CaseIterable {
     case dateMade = "Date Made"
 }
 
+enum TaskDateFilter: String, CaseIterable, Identifiable {
+    case all = "Any Date"
+    case overdue = "Overdue"
+    case today = "Today"
+    case upcoming = "Upcoming"
+    case noDueDate = "No Due Date"
+
+    var id: String { rawValue }
+}
+
 struct BoardsView: View {
     @Binding var selectedCourse: Course?
 
-    @Query(sort: \Task.sortOrder) private var tasks: [Task]
+    @Query(sort: \Task.sortOrder)
+    private var tasks: [Task]
+
+    @Query(sort: \Course.name)
+    private var courses: [Course]
 
     @State private var draggedTask: Task?
     @State private var selectedTaskForDetail: Task?
     @State private var selectedSort: TaskSortOption = .custom
     @State private var showingAddTask = false
+    @State private var showingFilters = false
+
+    // Search and filter state
+    @State private var searchText = ""
+    @State private var selectedStatus: TaskStatus?
+    @State private var selectedPriority: TaskPriority?
+    @State private var selectedDateFilter: TaskDateFilter = .all
+
+    private let calendar = Calendar.current
 
     var body: some View {
         NavigationStack {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 16) {
-                    ForEach(TaskStatus.allCases, id: \.self) { status in
-                        KanbanColumnView(
-                            status: status,
-                            tasks: sortedTasks(for: status),
-                            draggedTask: $draggedTask,
-                            isCustomSort: selectedSort == .custom,
-                            selectedTaskForDetail: $selectedTaskForDetail
-                        )
+            VStack(spacing: 0) {
+
+                // Active filter information
+                if hasActiveFilters {
+                    HStack {
+                        Text("\(visibleTasks.count) matching tasks")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        Spacer()
+
+                        Button("Clear Filters") {
+                            clearFilters()
+                        }
+                        .font(.caption)
                     }
+                    .padding(.horizontal)
+                    .padding(.vertical, 8)
                 }
-                .padding()
+
+                // Kanban board
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 16) {
+                        ForEach(displayedStatuses, id: \.self) { status in
+                            KanbanColumnView(
+                                status: status,
+                                tasks: sortedTasks(for: status),
+                                draggedTask: $draggedTask,
+                                isCustomSort: selectedSort == .custom && !hasActiveFilters,
+                                allowsDragging: !hasActiveFilters,
+                                selectedTaskForDetail: $selectedTaskForDetail
+                            )
+                        }
+                    }
+                    .padding()
+                }
             }
             .navigationTitle(selectedCourse?.name ?? "All Tasks")
             .background(Color(.systemGroupedBackground))
+            .searchable(
+                text: $searchText,
+                prompt: "Search tasks and notes"
+            )
             .toolbar {
+
                 ToolbarItem(placement: .navigationBarLeading) {
                     Picker("Sort By", selection: $selectedSort) {
                         ForEach(TaskSortOption.allCases, id: \.self) { option in
@@ -56,6 +106,12 @@ struct BoardsView: View {
 
                 ToolbarItem(placement: .navigationBarTrailing) {
                     HStack {
+                        Button {
+                            showingFilters = true
+                        } label: {
+                            Image(systemName: "line.3.horizontal.decrease.circle")
+                        }
+
                         if selectedCourse != nil {
                             Button("All Tasks") {
                                 selectedCourse = nil
@@ -71,23 +127,138 @@ struct BoardsView: View {
                 }
             }
         }
+
+        // Task details
         .sheet(item: $selectedTaskForDetail) { task in
             TaskDetailView(task: task)
                 .presentationDetents([.large])
         }
+
+        // Add task
         .sheet(isPresented: $showingAddTask) {
             AddTaskView(initialCourse: selectedCourse)
         }
+
+        // Filters
+        .sheet(isPresented: $showingFilters) {
+            TaskFilterView(
+                selectedCourse: $selectedCourse,
+                selectedStatus: $selectedStatus,
+                selectedPriority: $selectedPriority,
+                selectedDateFilter: $selectedDateFilter,
+                courses: courses,
+                onClear: clearFilters
+            )
+            .presentationDetents([.medium, .large])
+        }
     }
 
+    // MARK: - Filtered Tasks
+
     private var visibleTasks: [Task] {
-        guard let selectedCourse else {
-            return tasks
+        var result = tasks
+
+        // Course filter
+        if let selectedCourse {
+            result = result.filter {
+                $0.course?.id == selectedCourse.id
+            }
         }
 
-        return tasks.filter {
-            $0.course?.id == selectedCourse.id
+        // Status filter
+        if let selectedStatus {
+            result = result.filter {
+                $0.status == selectedStatus
+            }
         }
+
+        // Priority filter
+        if let selectedPriority {
+            result = result.filter {
+                $0.priority == selectedPriority
+            }
+        }
+
+        // Search filter
+        let query = searchText.trimmingCharacters(
+            in: .whitespacesAndNewlines
+        )
+
+        if !query.isEmpty {
+            result = result.filter {
+                $0.title.localizedCaseInsensitiveContains(query) ||
+                $0.taskDescription.localizedCaseInsensitiveContains(query)
+            }
+        }
+
+        // Date filter
+        let today = calendar.startOfDay(for: .now)
+
+        switch selectedDateFilter {
+
+        case .all:
+            break
+
+        case .overdue:
+            result = result.filter { task in
+                guard let dueDate = task.dueDate else {
+                    return false
+                }
+
+                return dueDate < today && task.status != .done
+            }
+
+        case .today:
+            result = result.filter { task in
+                guard let dueDate = task.dueDate else {
+                    return false
+                }
+
+                return calendar.isDateInToday(dueDate)
+            }
+
+        case .upcoming:
+            result = result.filter { task in
+                guard let dueDate = task.dueDate else {
+                    return false
+                }
+
+                return calendar.startOfDay(for: dueDate) > today
+            }
+
+        case .noDueDate:
+            result = result.filter {
+                $0.dueDate == nil
+            }
+        }
+
+        return result
+    }
+
+    // MARK: - Active Filters
+
+    private var hasActiveFilters: Bool {
+        selectedCourse != nil ||
+        selectedStatus != nil ||
+        selectedPriority != nil ||
+        selectedDateFilter != .all ||
+        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var displayedStatuses: [TaskStatus] {
+        if let selectedStatus {
+            return [selectedStatus]
+        }
+
+        return TaskStatus.allCases
+    }
+
+    private func clearFilters() {
+        selectedCourse = nil
+        selectedStatus = nil
+        selectedPriority = nil
+        selectedDateFilter = .all
+        searchText = ""
     }
 
     // MARK: - Sorting Logic
@@ -98,12 +269,14 @@ struct BoardsView: View {
         }
 
         switch selectedSort {
+
         case .custom:
             return filtered
 
         case .alphabetical:
             return filtered.sorted {
-                $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
+                $0.title.localizedCaseInsensitiveCompare($1.title)
+                    == .orderedAscending
             }
 
         case .deadline:
@@ -111,12 +284,15 @@ struct BoardsView: View {
                 if let d1 = $0.dueDate, let d2 = $1.dueDate {
                     return d1 < d2
                 }
+
                 if $0.dueDate != nil {
                     return true
                 }
+
                 if $1.dueDate != nil {
                     return false
                 }
+
                 return $0.title < $1.title
             }
 
@@ -128,12 +304,99 @@ struct BoardsView: View {
     }
 }
 
+// MARK: - Task Filter View
+
+struct TaskFilterView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    @Binding var selectedCourse: Course?
+    @Binding var selectedStatus: TaskStatus?
+    @Binding var selectedPriority: TaskPriority?
+    @Binding var selectedDateFilter: TaskDateFilter
+
+    let courses: [Course]
+    let onClear: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            Form {
+
+                // Course
+                Section("Course") {
+                    Picker("Course", selection: $selectedCourse) {
+                        Text("All Courses")
+                            .tag(Course?.none)
+
+                        ForEach(courses) { course in
+                            Text(course.name)
+                                .tag(Course?.some(course))
+                        }
+                    }
+                }
+
+                // Status
+                Section("Task Status") {
+                    Picker("Status", selection: $selectedStatus) {
+                        Text("All Statuses")
+                            .tag(TaskStatus?.none)
+
+                        ForEach(TaskStatus.allCases, id: \.self) { status in
+                            Text(status.rawValue)
+                                .tag(TaskStatus?.some(status))
+                        }
+                    }
+                }
+
+                // Priority
+                Section("Priority") {
+                    Picker("Priority", selection: $selectedPriority) {
+                        Text("All Priorities")
+                            .tag(TaskPriority?.none)
+
+                        ForEach(TaskPriority.allCases, id: \.self) { priority in
+                            Text(priority.rawValue.capitalized)
+                                .tag(TaskPriority?.some(priority))
+                        }
+                    }
+                }
+
+                // Due date
+                Section("Due Date") {
+                    Picker("Date", selection: $selectedDateFilter) {
+                        ForEach(TaskDateFilter.allCases) { filter in
+                            Text(filter.rawValue)
+                                .tag(filter)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Filter Tasks")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Clear All") {
+                        onClear()
+                    }
+                }
+
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+}
+
+
     // MARK: - Column View
     struct KanbanColumnView: View {
         let status: TaskStatus
         let tasks: [Task]
         @Binding var draggedTask: Task?
         let isCustomSort: Bool // New property to check sort status
+        let allowsDragging: Bool
         
         @Binding var selectedTaskForDetail: Task?
         
@@ -149,7 +412,6 @@ struct BoardsView: View {
                     VStack(spacing: 10) {
                         ForEach(tasks) { task in
                             if isCustomSort {
-                                // Manual Reordering Allowed
                                 TaskCardView(task: task)
                                     .onDrag {
                                         self.draggedTask = task
@@ -165,13 +427,20 @@ struct BoardsView: View {
                                     .onTapGesture {
                                         selectedTaskForDetail = task
                                     }
-                            } else {
-                                // Strict Sorting Applied: Allow drag out, but disable reordering on drop
+
+                            } else if allowsDragging {
                                 TaskCardView(task: task)
                                     .onDrag {
                                         self.draggedTask = task
                                         return NSItemProvider(object: task.id.uuidString as NSString)
                                     }
+                                    .contentShape(Rectangle())
+                                    .onTapGesture {
+                                        selectedTaskForDetail = task
+                                    }
+
+                            } else {
+                                TaskCardView(task: task)
                                     .contentShape(Rectangle())
                                     .onTapGesture {
                                         selectedTaskForDetail = task
